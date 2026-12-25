@@ -2,6 +2,10 @@
 
 **Smart Campus Event, OD, Present OD & Medical Leave Portal**
 
+* **Live App (Vercel):** https://campus-connect-theta-lovat.vercel.app
+* **API Health (Render):** https://campusconnect-5l23.onrender.com/health
+* **Sample Public QR Pass:** https://campus-connect-theta-lovat.vercel.app/verify/CC-2026-D104D4
+
 CampusConnect unifies campus event registration and attendance-exemption workflows (`STANDARD_OD`, `PRESENT_OD`, `MEDICAL_LEAVE`) behind backend-enforced RBAC, private PDF proof storage, deterministic overlap conflict warnings, and **tamper-proof two-tier Verification QR codes** on printable application slips.
 
 ---
@@ -123,6 +127,16 @@ cd backend
 cd frontend
 npm run build
 ```
+
+---
+
+## CI/CD Pipeline
+
+Every push and pull request to `main` runs [.github/workflows/ci.yml](.github/workflows/ci.yml):
+
+1. **Backend Tests (Python 3.12):** installs `backend/requirements.txt` and runs `pytest` against an isolated temporary SQLite database and uploads directory.
+2. **Frontend Build (Node 22):** runs `npm ci` and `npm run build`.
+3. **Gated Render Deploy (optional):** on `push` to `main`, triggers `secrets.RENDER_DEPLOY_HOOK_URL` only after both checks pass. (If the secret is not set, Render and Vercel auto-deploy directly on push to `main`.)
 
 ---
 
