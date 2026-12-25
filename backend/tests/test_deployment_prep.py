@@ -1,5 +1,6 @@
-"""Deployment readiness checks: /health, CORS parsing, and AUTO_SEED guards."""
+"""Deployment readiness checks: /health, CORS parsing, DATABASE_URL normalization, and AUTO_SEED guards."""
 
+from app.database import normalize_database_url
 from app.main import DEFAULT_CORS_ORIGINS, _parse_cors_origins, _should_auto_seed
 
 
@@ -25,3 +26,65 @@ def test_auto_seed_skipped_under_pytest(monkeypatch):
     monkeypatch.setenv("AUTO_SEED", "true")
     monkeypatch.setenv("TESTING", "0")
     assert _should_auto_seed() is False
+
+
+def test_normalize_database_url_handles_supabase_and_sqlite():
+    assert normalize_database_url(None).startswith("sqlite:///")
+    assert normalize_database_url("   ").startswith("sqlite:///")
+
+    normalized_pooler = normalize_database_url(
+        "postgresql://user:pass%40word@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
+    )
+    assert normalized_pooler.startswith("postgresql+psycopg://")
+    assert "pgbouncer" not in normalized_pooler
+    assert "sslmode=require" in normalized_pooler
+
+    normalized_legacy = normalize_database_url(
+        "postgres://user:pass@aws-0-eu-west-1.pooler.supabase.com:5432/postgres"
+    )
+    assert normalized_legacy.startswith("postgresql+psycopg://")
+    assert "sslmode=require" in normalized_legacy
+
+
+def test_supabase_storage_rest_contract(monkeypatch):
+    import app.services as services_module
+
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, status_code, content=b""):
+            self.status_code = status_code
+            self.content = content
+
+    def fake_post(url, content, headers, timeout):
+        calls.append(("POST", url, headers, content))
+        return FakeResponse(200)
+
+    def fake_get(url, headers, timeout):
+        calls.append(("GET", url, headers, None))
+        return FakeResponse(200, b"%PDF-1.4\n%%EOF\n")
+
+    def fake_delete(url, headers, timeout):
+        calls.append(("DELETE", url, headers, None))
+        return FakeResponse(200)
+
+    monkeypatch.setenv("SUPABASE_URL", "https://demo.supabase.co/")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key")
+    monkeypatch.setenv("SUPABASE_STORAGE_BUCKET", "campusconnect-proofs")
+    monkeypatch.setattr(services_module.httpx, "post", fake_post)
+    monkeypatch.setattr(services_module.httpx, "get", fake_get)
+    monkeypatch.setattr(services_module.httpx, "delete", fake_delete)
+
+    fname = "11111111111141118111111111111111.pdf"
+    assert services_module.store_pdf_bytes(fname, b"%PDF-1.4\n%%EOF\n", upsert=True) == fname
+    assert services_module.read_stored_pdf_bytes(fname) == b"%PDF-1.4\n%%EOF\n"
+    services_module.remove_stored_pdf(fname)
+
+    assert calls[0][0] == "POST"
+    assert calls[0][1] == f"https://demo.supabase.co/storage/v1/object/campusconnect-proofs/{fname}"
+    assert calls[0][2]["Authorization"] == "Bearer test-service-key"
+    assert calls[0][2]["x-upsert"] == "true"
+    assert calls[1][0] == "GET"
+    assert calls[1][1] == f"https://demo.supabase.co/storage/v1/object/authenticated/campusconnect-proofs/{fname}"
+    assert calls[2][0] == "DELETE"
+    assert calls[2][1] == f"https://demo.supabase.co/storage/v1/object/campusconnect-proofs/{fname}"

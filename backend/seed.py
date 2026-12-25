@@ -16,7 +16,8 @@ Demo credentials:
 from datetime import date, datetime, timedelta, timezone
 
 from app.auth import hash_password
-from app.database import SessionLocal, UPLOADS_DIR, init_db
+from app.database import SessionLocal, init_db
+from app.services import store_pdf_bytes
 from app.models import (
     Application,
     ApplicationStatus,
@@ -133,11 +134,8 @@ def _build_sample_pdf(heading: str, lines: list[str]) -> bytes:
 
 
 def _write_sample_pdf_if_missing(filename: str, heading: str, lines: list[str]) -> str:
-    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    target = (UPLOADS_DIR / filename).resolve()
-    if not target.is_file():
-        target.write_bytes(_build_sample_pdf(heading, lines))
-    return filename
+    pdf_bytes = _build_sample_pdf(heading, lines)
+    return store_pdf_bytes(filename, pdf_bytes, upsert=True)
 
 
 def _build_demo_events() -> list[dict]:

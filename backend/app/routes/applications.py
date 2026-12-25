@@ -3,7 +3,7 @@
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import get_current_user, require_roles
@@ -25,8 +25,8 @@ from app.services import (
     as_utc,
     find_overlapping_applications,
     generate_verification_token,
+    read_stored_pdf_bytes,
     remove_stored_pdf,
-    resolve_stored_pdf_path,
     validate_and_save_pdf,
 )
 
@@ -478,7 +478,7 @@ def get_application_proof(
     app_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
-) -> FileResponse:
+) -> Response:
     """Serve private PDF proof strictly to the owning student or assigned faculty."""
     application = db.query(Application).filter(Application.id == app_id).first()
     if application is None:
@@ -495,10 +495,10 @@ def get_application_proof(
             detail="Access denied. Only the owning student or assigned faculty reviewer can access this PDF proof.",
         )
 
-    file_path = resolve_stored_pdf_path(application.proof_pdf_path)
+    pdf_bytes = read_stored_pdf_bytes(application.proof_pdf_path)
     safe_download_name = f"proof-{application.verification_token}.pdf"
-    return FileResponse(
-        path=file_path,
+    return Response(
+        content=pdf_bytes,
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'inline; filename="{safe_download_name}"',
