@@ -1,0 +1,1 @@
+"""CampusConnect backend application package."""
