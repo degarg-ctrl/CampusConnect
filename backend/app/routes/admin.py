@@ -1,14 +1,15 @@
-"""Admin aggregate summary, audit logs, and read-only user directory routes.
+"""Admin aggregate summary, audit logs, and user management routes.
 
 Note: Admin intentionally has NO default access to private medical PDFs or
 sensitive medical reason strings.
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from app.auth import require_roles
+from app.auth import hash_password, require_roles
 from app.database import get_db
 from app.models import (
     Application,
@@ -17,14 +18,61 @@ from app.models import (
     AuditLog,
     Event,
     EventStatus,
+    Notification,
     Registration,
     User,
     UserRole,
 )
-from app.schemas import AdminAuditLogOut, AdminSummaryOut, AdminUserOut
+from app.schemas import (
+    AdminAuditLogOut,
+    AdminCreateUserRequest,
+    AdminSummaryOut,
+    AdminUpdateUserRequest,
+    AdminUserOut,
+)
 from app.services import as_utc
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+def _serialize_admin_user(user: User) -> AdminUserOut:
+    return AdminUserOut(
+        id=user.id,
+        name=user.name,
+        roll_or_emp_id=user.roll_or_emp_id,
+        email=user.email,
+        role=user.role,
+        department=user.department,
+        advisor_id=user.advisor_id,
+        advisor_name=user.advisor.name if user.advisor else None,
+        phone=user.phone,
+        organization=user.organization,
+        designation=user.designation,
+        semester_or_year=user.semester_or_year,
+        section=user.section,
+        bio=user.bio,
+    )
+
+
+def _validate_advisor_assignment(
+    db: Session,
+    role: UserRole,
+    advisor_id: int | None,
+) -> User | None:
+    if advisor_id is None:
+        return None
+    if role != UserRole.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only student accounts can be assigned a faculty advisor.",
+        )
+    advisor = db.query(User).filter(User.id == advisor_id).first()
+    if advisor is None or advisor.role != UserRole.FACULTY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Selected faculty advisor was not found.",
+        )
+    return advisor
 
 
 @router.get("/summary", response_model=AdminSummaryOut)
@@ -135,25 +183,236 @@ def get_admin_audit_logs(
 
 @router.get("/users", response_model=list[AdminUserOut])
 def list_admin_users(
+    role: UserRole | None = Query(default=None),
     db: Session = Depends(get_db),
     _admin: User = Depends(require_roles(UserRole.ADMIN)),
 ) -> list[AdminUserOut]:
     """Return user directory without password hashes (Admin only)."""
-    users = (
+    query = db.query(User).options(joinedload(User.advisor))
+    if role is not None:
+        query = query.filter(User.role == role)
+    users = query.order_by(User.id.asc()).all()
+    return [_serialize_admin_user(u) for u in users]
+
+
+@router.post("/users", response_model=AdminUserOut, status_code=status.HTTP_201_CREATED)
+def create_admin_user(
+    payload: AdminCreateUserRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_roles(UserRole.ADMIN)),
+) -> AdminUserOut:
+    """Create a new student, faculty, or organizer account (Admin only)."""
+    existing_email = (
+        db.query(User.id).filter(func.lower(User.email) == payload.email.lower()).first()
+    )
+    if existing_email is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        )
+
+    existing_roll = (
+        db.query(User.id)
+        .filter(func.lower(User.roll_or_emp_id) == payload.roll_or_emp_id.lower())
+        .first()
+    )
+    if existing_roll is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this roll or employee ID already exists.",
+        )
+
+    advisor = _validate_advisor_assignment(db, payload.role, payload.advisor_id)
+
+    new_user = User(
+        name=payload.name,
+        roll_or_emp_id=payload.roll_or_emp_id,
+        email=payload.email,
+        password_hash=hash_password(payload.password),
+        role=payload.role,
+        department=payload.department,
+        advisor_id=advisor.id if advisor else None,
+        phone=payload.phone,
+        organization=payload.organization,
+        designation=payload.designation,
+        semester_or_year=payload.semester_or_year,
+        section=payload.section,
+        bio=payload.bio,
+    )
+    try:
+        db.add(new_user)
+        db.flush()
+        db.add(
+            AuditLog(
+                actor_id=admin.id,
+                action="USER_CREATED",
+                target_type="USER",
+                target_id=str(new_user.id),
+                details=(
+                    f"Created {new_user.role.value} account for "
+                    f"{new_user.name} ({new_user.roll_or_emp_id})."
+                ),
+            )
+        )
+        db.add(
+            Notification(
+                user_id=new_user.id,
+                message=(
+                    f"Welcome to CampusConnect, {new_user.name}. "
+                    "Review your account details from the Profile page."
+                ),
+            )
+        )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with that email or roll/employee ID already exists.",
+        ) from exc
+
+    reloaded = (
         db.query(User)
         .options(joinedload(User.advisor))
-        .order_by(User.id.asc())
-        .all()
+        .filter(User.id == new_user.id)
+        .first()
     )
-    return [
-        AdminUserOut(
-            id=u.id,
-            name=u.name,
-            roll_or_emp_id=u.roll_or_emp_id,
-            email=u.email,
-            role=u.role,
-            department=u.department,
-            advisor_name=u.advisor.name if u.advisor else None,
+    return _serialize_admin_user(reloaded)
+
+
+@router.patch("/users/{user_id}", response_model=AdminUserOut)
+def update_admin_user(
+    user_id: int,
+    payload: AdminUpdateUserRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_roles(UserRole.ADMIN)),
+) -> AdminUserOut:
+    """Update locked identity fields, advisor assignment, or profile details (Admin only)."""
+    target = (
+        db.query(User)
+        .options(joinedload(User.advisor))
+        .filter(User.id == user_id)
+        .first()
+    )
+    if target is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
         )
-        for u in users
-    ]
+
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No fields provided to update.",
+        )
+
+    for required_field in ("name", "roll_or_emp_id", "email", "department"):
+        if required_field in updates and updates[required_field] is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"{required_field.replace('_', ' ').capitalize()} cannot be empty.",
+            )
+
+    if "email" in updates and updates["email"].lower() != target.email.lower():
+        conflict = (
+            db.query(User.id)
+            .filter(func.lower(User.email) == updates["email"].lower(), User.id != target.id)
+            .first()
+        )
+        if conflict is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Another account already uses this email address.",
+            )
+
+    if (
+        "roll_or_emp_id" in updates
+        and updates["roll_or_emp_id"].lower() != target.roll_or_emp_id.lower()
+    ):
+        conflict = (
+            db.query(User.id)
+            .filter(
+                func.lower(User.roll_or_emp_id) == updates["roll_or_emp_id"].lower(),
+                User.id != target.id,
+            )
+            .first()
+        )
+        if conflict is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Another account already uses this roll or employee ID.",
+            )
+
+    previous_advisor_id = target.advisor_id
+    if "advisor_id" in updates:
+        _validate_advisor_assignment(db, target.role, updates["advisor_id"])
+
+    changed_fields: list[str] = []
+    for field_name, field_value in updates.items():
+        if getattr(target, field_name) != field_value:
+            setattr(target, field_name, field_value)
+            changed_fields.append(field_name)
+
+    reassigned_pending_count = 0
+    if (
+        target.role == UserRole.STUDENT
+        and "advisor_id" in changed_fields
+        and target.advisor_id is not None
+        and target.advisor_id != previous_advisor_id
+    ):
+        reassigned_pending_count = (
+            db.query(Application)
+            .filter(
+                Application.student_id == target.id,
+                Application.status == ApplicationStatus.PENDING,
+            )
+            .update({"reviewer_id": target.advisor_id}, synchronize_session=False)
+        )
+        if reassigned_pending_count > 0:
+            db.add(
+                Notification(
+                    user_id=target.advisor_id,
+                    message=(
+                        f"{reassigned_pending_count} pending "
+                        f"{'application' if reassigned_pending_count == 1 else 'applications'} "
+                        f"from {target.name} ({target.roll_or_emp_id}) "
+                        "transferred to your review queue."
+                    ),
+                )
+            )
+
+    if changed_fields:
+        transfer_note = (
+            f" Reassigned {reassigned_pending_count} pending application(s) to the new advisor."
+            if reassigned_pending_count > 0
+            else ""
+        )
+        db.add(
+            AuditLog(
+                actor_id=admin.id,
+                action="USER_UPDATED",
+                target_type="USER",
+                target_id=str(target.id),
+                details=(
+                    f"Updated account fields ({', '.join(sorted(changed_fields))}) "
+                    f"for {target.roll_or_emp_id}.{transfer_note}"
+                ),
+            )
+        )
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Another account already uses that email or roll/employee ID.",
+            ) from exc
+
+    reloaded = (
+        db.query(User)
+        .options(joinedload(User.advisor))
+        .filter(User.id == target.id)
+        .first()
+    )
+    return _serialize_admin_user(reloaded)

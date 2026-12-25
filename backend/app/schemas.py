@@ -1,5 +1,6 @@
 """Pydantic schemas for authentication, user profiles, events, and registrations."""
 
+import re
 from datetime import date, datetime
 from typing import Literal, Union
 
@@ -13,6 +14,37 @@ class LoginRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=255)
 
 
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_PHONE_RE = re.compile(r"^[0-9+\-\s()]{7,30}$")
+
+
+def _strip_optional(value: str | None, field_label: str, min_len: int = 0) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if min_len and len(cleaned) < min_len:
+        raise ValueError(f"{field_label} must be at least {min_len} characters long.")
+    return cleaned
+
+
+def _validate_email(value: str) -> str:
+    cleaned = value.strip().lower()
+    if not _EMAIL_RE.match(cleaned) or len(cleaned) > 255:
+        raise ValueError("Enter a valid email address.")
+    return cleaned
+
+
+def _validate_phone(value: str | None) -> str | None:
+    cleaned = _strip_optional(value, "Phone number")
+    if cleaned is None:
+        return None
+    if not _PHONE_RE.match(cleaned):
+        raise ValueError("Phone number must be 7 to 30 characters using digits, spaces, +, -, or parentheses.")
+    return cleaned
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -24,6 +56,65 @@ class UserOut(BaseModel):
     department: str
     advisor_id: int | None = None
     advisor_name: str | None = None
+    phone: str | None = None
+    organization: str | None = None
+    designation: str | None = None
+    semester_or_year: str | None = None
+    section: str | None = None
+    bio: str | None = None
+    editable_fields: list[str] = Field(default_factory=list)
+    locked_fields: list[str] = Field(default_factory=list)
+
+
+class ProfileUpdateRequest(BaseModel):
+    """Self-service profile updates. Locked identity fields are rejected with 403 by the handler."""
+
+    model_config = ConfigDict(extra="allow")
+
+    department: str | None = Field(default=None, max_length=120)
+    phone: str | None = Field(default=None, max_length=30)
+    organization: str | None = Field(default=None, max_length=140)
+    designation: str | None = Field(default=None, max_length=120)
+    semester_or_year: str | None = Field(default=None, max_length=60)
+    section: str | None = Field(default=None, max_length=40)
+    bio: str | None = Field(default=None, max_length=500)
+
+    @field_validator("department")
+    @classmethod
+    def validate_department(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _strip_required(value, "Department", 2)
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        return _validate_phone(value)
+
+    @field_validator("organization")
+    @classmethod
+    def validate_organization(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Organization", 2)
+
+    @field_validator("designation")
+    @classmethod
+    def validate_designation(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Designation", 2)
+
+    @field_validator("semester_or_year")
+    @classmethod
+    def validate_semester_or_year(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Semester or year", 2)
+
+    @field_validator("section")
+    @classmethod
+    def validate_section(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Section", 1)
+
+    @field_validator("bio")
+    @classmethod
+    def validate_bio(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Bio")
 
 
 class TokenResponse(BaseModel):
@@ -108,6 +199,7 @@ class EventOut(BaseModel):
     capacity: int
     organizer_id: int
     organizer_name: str
+    organizer_organization: str | None = None
     status: EventStatus
     created_at: datetime
     registered_count: int
@@ -136,7 +228,26 @@ class ParticipantOut(BaseModel):
     roll_or_emp_id: str
     email: str
     department: str
+    semester_or_year: str | None = None
+    advisor_name: str | None = None
     registered_at: datetime
+
+
+class AdviseeOut(BaseModel):
+    """Student profile summary visible strictly to their assigned faculty advisor."""
+
+    id: int
+    name: str
+    roll_or_emp_id: str
+    email: str
+    department: str
+    phone: str | None = None
+    semester_or_year: str | None = None
+    section: str | None = None
+    bio: str | None = None
+    pending_count: int = 0
+    approved_count: int = 0
+    rejected_count: int = 0
 
 
 class EventParticipantsOut(BaseModel):
@@ -311,4 +422,152 @@ class AdminUserOut(BaseModel):
     email: str
     role: UserRole
     department: str
+    advisor_id: int | None = None
     advisor_name: str | None = None
+    phone: str | None = None
+    organization: str | None = None
+    designation: str | None = None
+    semester_or_year: str | None = None
+    section: str | None = None
+    bio: str | None = None
+
+
+class AdminCreateUserRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=120)
+    roll_or_emp_id: str = Field(..., min_length=1, max_length=40)
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=8, max_length=128)
+    role: Literal[UserRole.STUDENT, UserRole.FACULTY, UserRole.ORGANIZER]
+    department: str = Field(..., min_length=1, max_length=120)
+    advisor_id: int | None = Field(default=None, ge=1)
+    phone: str | None = Field(default=None, max_length=30)
+    organization: str | None = Field(default=None, max_length=140)
+    designation: str | None = Field(default=None, max_length=120)
+    semester_or_year: str | None = Field(default=None, max_length=60)
+    section: str | None = Field(default=None, max_length=40)
+    bio: str | None = Field(default=None, max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return _strip_required(value, "Full name", 2)
+
+    @field_validator("roll_or_emp_id")
+    @classmethod
+    def validate_roll_or_emp_id(cls, value: str) -> str:
+        return _strip_required(value, "Roll or employee ID", 2)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return _validate_email(value)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if len(value.strip()) < 8:
+            raise ValueError("Password must be at least 8 characters long.")
+        return value
+
+    @field_validator("department")
+    @classmethod
+    def validate_department(cls, value: str) -> str:
+        return _strip_required(value, "Department", 2)
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        return _validate_phone(value)
+
+    @field_validator("organization")
+    @classmethod
+    def validate_organization(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Organization", 2)
+
+    @field_validator("designation")
+    @classmethod
+    def validate_designation(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Designation", 2)
+
+    @field_validator("semester_or_year")
+    @classmethod
+    def validate_semester_or_year(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Semester or year", 2)
+
+    @field_validator("section")
+    @classmethod
+    def validate_section(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Section", 1)
+
+    @field_validator("bio")
+    @classmethod
+    def validate_bio(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Bio")
+
+
+class AdminUpdateUserRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, max_length=120)
+    roll_or_emp_id: str | None = Field(default=None, max_length=40)
+    email: str | None = Field(default=None, max_length=255)
+    department: str | None = Field(default=None, max_length=120)
+    advisor_id: int | None = Field(default=None, ge=1)
+    phone: str | None = Field(default=None, max_length=30)
+    organization: str | None = Field(default=None, max_length=140)
+    designation: str | None = Field(default=None, max_length=120)
+    semester_or_year: str | None = Field(default=None, max_length=60)
+    section: str | None = Field(default=None, max_length=40)
+    bio: str | None = Field(default=None, max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        return None if value is None else _strip_required(value, "Full name", 2)
+
+    @field_validator("roll_or_emp_id")
+    @classmethod
+    def validate_roll_or_emp_id(cls, value: str | None) -> str | None:
+        return None if value is None else _strip_required(value, "Roll or employee ID", 2)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str | None) -> str | None:
+        return None if value is None else _validate_email(value)
+
+    @field_validator("department")
+    @classmethod
+    def validate_department(cls, value: str | None) -> str | None:
+        return None if value is None else _strip_required(value, "Department", 2)
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        return _validate_phone(value)
+
+    @field_validator("organization")
+    @classmethod
+    def validate_organization(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Organization", 2)
+
+    @field_validator("designation")
+    @classmethod
+    def validate_designation(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Designation", 2)
+
+    @field_validator("semester_or_year")
+    @classmethod
+    def validate_semester_or_year(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Semester or year", 2)
+
+    @field_validator("section")
+    @classmethod
+    def validate_section(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Section", 1)
+
+    @field_validator("bio")
+    @classmethod
+    def validate_bio(cls, value: str | None) -> str | None:
+        return _strip_optional(value, "Bio")

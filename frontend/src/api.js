@@ -93,6 +93,12 @@ export const authApi = {
       method: "GET",
     });
   },
+  updateProfile(payload) {
+    return apiRequest("/auth/me", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
 };
 
 export const eventsApi = {
@@ -162,6 +168,9 @@ export const applicationsApi = {
       query ? `/applications/faculty-queue?${query}` : "/applications/faculty-queue",
       { method: "GET" }
     );
+  },
+  advisees() {
+    return apiRequest("/applications/advisees", { method: "GET" });
   },
   get(appId) {
     return apiRequest(`/applications/${appId}`, { method: "GET" });
@@ -249,9 +258,22 @@ export const adminApi = {
       method: "GET",
     });
   },
-  users() {
-    return apiRequest("/admin/users", {
+  users(role = "") {
+    const query = role ? `?role=${encodeURIComponent(role)}` : "";
+    return apiRequest(`/admin/users${query}`, {
       method: "GET",
+    });
+  },
+  createUser(payload) {
+    return apiRequest("/admin/users", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  updateUser(userId, payload) {
+    return apiRequest(`/admin/users/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
     });
   },
 };

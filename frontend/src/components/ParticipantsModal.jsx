@@ -51,7 +51,7 @@ export default function ParticipantsModal({ event, onClose }) {
       onClick={onClose}
     >
       <div
-        className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl"
+        className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 border-b border-stone-100 px-6 py-4">
@@ -126,6 +126,8 @@ export default function ParticipantsModal({ event, onClose }) {
                     <th className="px-4 py-3">Student</th>
                     <th className="px-4 py-3">Roll no.</th>
                     <th className="px-4 py-3">Department</th>
+                    <th className="px-4 py-3">Semester</th>
+                    <th className="px-4 py-3">Faculty advisor</th>
                     <th className="px-4 py-3">Email</th>
                     <th className="px-4 py-3">Registered</th>
                   </tr>
@@ -141,6 +143,12 @@ export default function ParticipantsModal({ event, onClose }) {
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-stone-600">
                         {student.department}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-stone-600">
+                        {student.semester_or_year || "Not set"}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-stone-600">
+                        {student.advisor_name || "Unassigned"}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-stone-600">
                         {student.email}

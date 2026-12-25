@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import get_current_user, require_roles
@@ -20,7 +21,7 @@ from app.models import (
     User,
     UserRole,
 )
-from app.schemas import ApplicationDecisionRequest, ApplicationOut, OverlapSummaryOut
+from app.schemas import AdviseeOut, ApplicationDecisionRequest, ApplicationOut, OverlapSummaryOut
 from app.services import (
     as_utc,
     find_overlapping_applications,
@@ -363,6 +364,57 @@ def list_faculty_queue(
 
     apps = query.order_by(Application.created_at.desc(), Application.id.desc()).all()
     return _serialize_applications_batch(db, apps)
+
+
+@router.get("/advisees", response_model=list[AdviseeOut])
+def list_assigned_advisees(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.FACULTY)),
+) -> list[AdviseeOut]:
+    """Return students assigned strictly to the authenticated faculty advisor."""
+    students = (
+        db.query(User)
+        .filter(
+            User.role == UserRole.STUDENT,
+            User.advisor_id == current_user.id,
+        )
+        .order_by(User.name.asc(), User.id.asc())
+        .all()
+    )
+    if not students:
+        return []
+
+    student_ids = [s.id for s in students]
+    count_rows = (
+        db.query(Application.student_id, Application.status, func.count(Application.id))
+        .filter(
+            Application.reviewer_id == current_user.id,
+            Application.student_id.in_(student_ids),
+        )
+        .group_by(Application.student_id, Application.status)
+        .all()
+    )
+    counts: dict[int, dict[ApplicationStatus, int]] = {sid: {} for sid in student_ids}
+    for sid, st, total in count_rows:
+        counts[sid][st] = total
+
+    return [
+        AdviseeOut(
+            id=s.id,
+            name=s.name,
+            roll_or_emp_id=s.roll_or_emp_id,
+            email=s.email,
+            department=s.department,
+            phone=s.phone,
+            semester_or_year=s.semester_or_year,
+            section=s.section,
+            bio=s.bio,
+            pending_count=counts[s.id].get(ApplicationStatus.PENDING, 0),
+            approved_count=counts[s.id].get(ApplicationStatus.APPROVED, 0),
+            rejected_count=counts[s.id].get(ApplicationStatus.REJECTED, 0),
+        )
+        for s in students
+    ]
 
 
 @router.get("/{app_id}", response_model=ApplicationOut)

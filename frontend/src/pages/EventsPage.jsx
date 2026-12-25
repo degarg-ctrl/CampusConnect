@@ -395,7 +395,12 @@ export default function EventsPage() {
                       </div>
                       <div className="flex items-center gap-1.5">
                         <Users className="h-3.5 w-3.5 text-stone-400" />
-                        <dd>{ev.organizer_name}</dd>
+                        <dd>
+                          {ev.organizer_name}
+                          {ev.organizer_organization
+                            ? ` (${ev.organizer_organization})`
+                            : ""}
+                        </dd>
                       </div>
                     </dl>
                   </div>
@@ -533,6 +538,9 @@ export default function EventsPage() {
                       ) : (
                         <p className="text-center text-xs text-stone-500">
                           Managed by {ev.organizer_name}
+                          {ev.organizer_organization
+                            ? ` · ${ev.organizer_organization}`
+                            : ""}
                         </p>
                       ))}
 

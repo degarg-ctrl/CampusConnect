@@ -60,6 +60,10 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
+  const updateUser = useCallback((nextUser) => {
+    setUser(nextUser);
+  }, []);
+
   const value = {
     user,
     token,
@@ -67,6 +71,7 @@ export function AuthProvider({ children }) {
     isAuthenticated: Boolean(user && token),
     login,
     logout,
+    updateUser,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

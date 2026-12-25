@@ -8,10 +8,11 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
+  UserRound,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
 import { RoleBadge } from "./Navbar";
@@ -35,7 +36,7 @@ const NAV_BY_ROLE = {
   ],
   ADMIN: [
     { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
-    { to: "/admin", label: "Audit logs", icon: ShieldCheck },
+    { to: "/admin", label: "Admin", icon: ShieldCheck },
     { to: "/events", label: "Events", icon: CalendarDays },
   ],
 };
@@ -110,14 +111,27 @@ function UserMenu({ user, onLogout }) {
                   {user.roll_or_emp_id}
                 </span>
               </div>
-              <p className="mt-1.5 text-xs text-stone-500">{user.department}</p>
+              <p className="mt-1.5 text-xs text-stone-500">
+                {user.department}
+                {user.organization ? ` · ${user.organization}` : ""}
+              </p>
             </div>
+
+            <Link
+              to="/profile"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-[#111827] transition-colors hover:bg-stone-100"
+            >
+              <UserRound className="h-4 w-4 text-stone-500" />
+              Profile settings
+            </Link>
 
             <button
               type="button"
               role="menuitem"
               onClick={onLogout}
-              className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-rose-700 transition-colors hover:bg-rose-50"
+              className="mt-0.5 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-rose-700 transition-colors hover:bg-rose-50"
             >
               <LogOut className="h-4 w-4" />
               Sign out of CampusConnect
@@ -264,6 +278,19 @@ export default function AppShell({ children }) {
                     {label}
                   </NavLink>
                 ))}
+                <NavLink
+                  to="/profile"
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium ${
+                      isActive
+                        ? "bg-emerald-50 text-[#065F46]"
+                        : "text-stone-700 hover:bg-stone-100"
+                    }`
+                  }
+                >
+                  <UserRound className="h-4 w-4" />
+                  Profile settings
+                </NavLink>
               </nav>
             </motion.aside>
           </>

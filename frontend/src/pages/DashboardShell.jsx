@@ -47,7 +47,7 @@ const PRIMARY_ACTION_BY_ROLE = {
   STUDENT: { to: "/applications", label: "Open my applications" },
   FACULTY: { to: "/faculty-queue", label: "Open review queue" },
   ORGANIZER: { to: "/events", label: "Manage campus events" },
-  ADMIN: { to: "/admin", label: "Open audit logs" },
+  ADMIN: { to: "/admin", label: "Manage users and logs" },
 };
 
 export default function DashboardShell() {
@@ -114,6 +114,7 @@ export default function DashboardShell() {
           <p className="mt-2 text-sm text-stone-600">
             {user.department} ·{" "}
             <span className="font-mono text-stone-700">{user.roll_or_emp_id}</span>
+            {user.organization ? ` · ${user.organization}` : ""}
             {user.advisor_name ? ` · Advisor: ${user.advisor_name}` : ""}
           </p>
         </div>

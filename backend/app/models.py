@@ -66,6 +66,12 @@ class User(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    organization: Mapped[str | None] = mapped_column(String(140), nullable=True)
+    designation: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    semester_or_year: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    section: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    bio: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     advisor: Mapped["User | None"] = relationship(
         "User",

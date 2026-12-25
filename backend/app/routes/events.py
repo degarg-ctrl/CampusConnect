@@ -45,6 +45,9 @@ def _serialize_event(
         capacity=event.capacity,
         organizer_id=event.organizer_id,
         organizer_name=event.organizer.name if event.organizer else "Unknown",
+        organizer_organization=(
+            event.organizer.organization if event.organizer else None
+        ),
         status=event.status,
         created_at=as_utc(event.created_at),
         registered_count=registered_count,
@@ -514,7 +517,7 @@ def get_event_participants(
 
     registrations = (
         db.query(Registration)
-        .options(joinedload(Registration.student))
+        .options(joinedload(Registration.student).joinedload(User.advisor))
         .filter(Registration.event_id == event_id)
         .order_by(Registration.created_at.asc(), Registration.id.asc())
         .all()
@@ -528,6 +531,8 @@ def get_event_participants(
             roll_or_emp_id=reg.student.roll_or_emp_id,
             email=reg.student.email,
             department=reg.student.department,
+            semester_or_year=reg.student.semester_or_year,
+            advisor_name=reg.student.advisor.name if reg.student.advisor else None,
             registered_at=as_utc(reg.created_at),
         )
         for reg in registrations

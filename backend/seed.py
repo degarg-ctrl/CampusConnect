@@ -39,6 +39,9 @@ DEMO_USERS = [
         "password": "Faculty@123",
         "role": UserRole.FACULTY,
         "department": "Computer Science",
+        "designation": "Associate Professor",
+        "phone": "+91 98450 11204",
+        "bio": "Faculty advisor for Computer Science cohorts.",
     },
     {
         "name": "Aarav Sharma",
@@ -48,6 +51,10 @@ DEMO_USERS = [
         "role": UserRole.STUDENT,
         "department": "Computer Science",
         "advisor_email": "faculty@campus.edu",
+        "semester_or_year": "Semester 6",
+        "section": "Section A",
+        "phone": "+91 98450 22042",
+        "bio": "B.Tech Computer Science student.",
     },
     {
         "name": "Meera Iyer",
@@ -56,6 +63,10 @@ DEMO_USERS = [
         "password": "Organizer@123",
         "role": UserRole.ORGANIZER,
         "department": "Student Affairs",
+        "organization": "Campus Student Council",
+        "designation": "Student Affairs Lead",
+        "phone": "+91 98450 33108",
+        "bio": "Coordinates campus hackathons, workshops, and cultural auditions.",
     },
     {
         "name": "Vikram Rao",
@@ -64,6 +75,10 @@ DEMO_USERS = [
         "password": "Admin@123",
         "role": UserRole.ADMIN,
         "department": "Administration",
+        "organization": "Office of Administration",
+        "designation": "Portal Administrator",
+        "phone": "+91 98450 44001",
+        "bio": "Manages campus accounts and audit oversight.",
     },
 ]
 
@@ -296,6 +311,7 @@ def seed() -> None:
         users_created = 0
 
         # 1. Seed accounts (first pass ensures FK targets exist).
+        profile_keys = ("phone", "organization", "designation", "semester_or_year", "section", "bio")
         for data in DEMO_USERS:
             email = data["email"].lower()
             existing = db.query(User).filter(User.email == email).first()
@@ -307,12 +323,21 @@ def seed() -> None:
                     password_hash=hash_password(data["password"]),
                     role=data["role"],
                     department=data["department"],
+                    phone=data.get("phone"),
+                    organization=data.get("organization"),
+                    designation=data.get("designation"),
+                    semester_or_year=data.get("semester_or_year"),
+                    section=data.get("section"),
+                    bio=data.get("bio"),
                 )
                 db.add(user)
                 db.flush()
                 users_by_email[email] = user
                 users_created += 1
             else:
+                for key in profile_keys:
+                    if data.get(key) is not None and getattr(existing, key) is None:
+                        setattr(existing, key, data[key])
                 users_by_email[email] = existing
 
         # 2. Link student to assigned faculty advisor.

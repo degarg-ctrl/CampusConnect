@@ -17,6 +17,7 @@ import DashboardShell from "./pages/DashboardShell";
 import EventsPage from "./pages/EventsPage";
 import FacultyQueuePage from "./pages/FacultyQueuePage";
 import LoginPage from "./pages/LoginPage";
+import ProfilePage from "./pages/ProfilePage";
 import StudentApplicationsPage from "./pages/StudentApplicationsPage";
 import VerifyPage from "./pages/VerifyPage";
 
@@ -102,6 +103,7 @@ export default function App() {
             <Route element={<ProtectedLayout />}>
               <Route path="/" element={<DashboardShell />} />
               <Route path="/events" element={<EventsPage />} />
+              <Route path="/profile" element={<ProfilePage />} />
               <Route
                 path="/applications"
                 element={

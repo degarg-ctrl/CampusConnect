@@ -6,6 +6,7 @@ import {
   FileText,
   QrCode,
   RefreshCw,
+  Users,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -37,6 +38,9 @@ function TableSkeleton() {
 
 export default function FacultyQueuePage() {
   const [applications, setApplications] = useState([]);
+  const [advisees, setAdvisees] = useState([]);
+  const [adviseesLoading, setAdviseesLoading] = useState(true);
+  const [adviseesError, setAdviseesError] = useState("");
   const [summaryCounts, setSummaryCounts] = useState({
     pending: 0,
     approved: 0,
@@ -49,6 +53,19 @@ export default function FacultyQueuePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedApp, setSelectedApp] = useState(null);
+
+  const loadAdvisees = useCallback(async () => {
+    setAdviseesLoading(true);
+    setAdviseesError("");
+    try {
+      const list = await applicationsApi.advisees();
+      setAdvisees(list);
+    } catch (err) {
+      setAdviseesError(err.message || "Could not load assigned students.");
+    } finally {
+      setAdviseesLoading(false);
+    }
+  }, []);
 
   const loadSummaryCounts = useCallback(async () => {
     try {
@@ -97,13 +114,17 @@ export default function FacultyQueuePage() {
   }, [fetchQueue]);
 
   useEffect(() => {
+    loadAdvisees();
+  }, [loadAdvisees]);
+
+  useEffect(() => {
     if (typeFilter || statusFilter) loadSummaryCounts();
   }, [typeFilter, statusFilter, loadSummaryCounts]);
 
   async function handleDecided(updated) {
     setSelectedApp(null);
     toast.success(`${updated.verification_token} marked ${updated.status}`);
-    await Promise.all([fetchQueue(), loadSummaryCounts()]);
+    await Promise.all([fetchQueue(), loadSummaryCounts(), loadAdvisees()]);
   }
 
   const hasFilters = Boolean(typeFilter || statusFilter);
@@ -122,7 +143,9 @@ export default function FacultyQueuePage() {
 
         <button
           type="button"
-          onClick={() => Promise.all([fetchQueue(), loadSummaryCounts()])}
+          onClick={() =>
+            Promise.all([fetchQueue(), loadSummaryCounts(), loadAdvisees()])
+          }
           disabled={loading}
           className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-60"
         >
@@ -387,6 +410,108 @@ export default function FacultyQueuePage() {
           </>
         )}
       </div>
+
+      {/* Assigned Students (strictly scoped to this faculty advisor) */}
+      <section className="mt-8 overflow-hidden rounded-3xl border border-stone-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 px-6 py-4">
+          <div className="flex items-center gap-2.5">
+            <Users className="h-5 w-5 text-[#059669]" />
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#111827]">
+                Assigned students
+              </h2>
+              <p className="text-xs text-stone-500">
+                Students assigned directly to you for mentoring and leave review.
+              </p>
+            </div>
+          </div>
+          {!adviseesLoading && !adviseesError && (
+            <span className="font-mono text-xs text-stone-400 tabular-nums">
+              {advisees.length} {advisees.length === 1 ? "student" : "students"}
+            </span>
+          )}
+        </div>
+
+        {adviseesLoading ? (
+          <div className="space-y-2 p-6">
+            {[1, 2].map((i) => (
+              <div key={i} className="h-10 animate-pulse rounded-lg bg-stone-100" />
+            ))}
+          </div>
+        ) : adviseesError ? (
+          <div className="px-6 py-8 text-center text-sm text-rose-700">
+            {adviseesError}
+          </div>
+        ) : advisees.length === 0 ? (
+          <p className="px-6 py-10 text-center text-sm text-stone-500">
+            No students are assigned to your account yet.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-stone-200 text-left text-sm">
+              <thead className="bg-[#FAF9F5] text-xs font-semibold text-stone-600">
+                <tr>
+                  <th className="px-5 py-3">Student</th>
+                  <th className="px-5 py-3">Roll no.</th>
+                  <th className="px-5 py-3">Department / Term</th>
+                  <th className="px-5 py-3">Contact</th>
+                  <th className="px-5 py-3 text-right">Requests</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {advisees.map((student) => (
+                  <tr key={student.id} className="hover:bg-stone-50/70">
+                    <td className="px-5 py-3">
+                      <p className="font-medium text-[#111827]">{student.name}</p>
+                      {student.bio && (
+                        <p className="max-w-xs truncate text-xs text-stone-500">
+                          {student.bio}
+                        </p>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3 font-mono text-xs text-stone-700">
+                      {student.roll_or_emp_id}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3">
+                      <p className="text-stone-700">{student.department}</p>
+                      {(student.semester_or_year || student.section) && (
+                        <p className="text-xs text-stone-500">
+                          {[student.semester_or_year, student.section]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3">
+                      <p className="font-mono text-xs text-stone-600">
+                        {student.email}
+                      </p>
+                      {student.phone && (
+                        <p className="font-mono text-xs text-stone-400">
+                          {student.phone}
+                        </p>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3 text-right text-xs tabular-nums">
+                      <span className="inline-flex items-center gap-2">
+                        <span className="rounded-full bg-orange-50 px-2 py-0.5 font-medium text-[#EA580C]">
+                          {student.pending_count} pending
+                        </span>
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-[#065F46]">
+                          {student.approved_count} approved
+                        </span>
+                        <span className="rounded-full bg-stone-100 px-2 py-0.5 font-medium text-stone-600">
+                          {student.rejected_count} rejected
+                        </span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {selectedApp && (
         <ReviewApplicationModal

@@ -5,7 +5,7 @@ from collections.abc import Generator
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -87,10 +87,35 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+_USER_PROFILE_COLUMNS = (
+    ("phone", "VARCHAR(30)"),
+    ("organization", "VARCHAR(140)"),
+    ("designation", "VARCHAR(120)"),
+    ("semester_or_year", "VARCHAR(60)"),
+    ("section", "VARCHAR(40)"),
+    ("bio", "VARCHAR(500)"),
+)
+
+
+def _ensure_user_profile_columns() -> None:
+    """Safely add nullable profile columns to existing SQLite or Postgres users tables."""
+    inspector = inspect(engine)
+    if not inspector.has_table("users"):
+        return
+    existing = {col["name"] for col in inspector.get_columns("users")}
+    missing = [(name, ddl) for name, ddl in _USER_PROFILE_COLUMNS if name not in existing]
+    if not missing:
+        return
+    with engine.begin() as conn:
+        for col_name, col_type in missing:
+            conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}"))
+
+
 def init_db() -> None:
-    """Create database tables and ensure local uploads directory exists."""
+    """Create database tables, apply additive column checks, and ensure uploads dir exists."""
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     # Ensure all models are imported before creating metadata tables.
     from app import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    _ensure_user_profile_columns()
