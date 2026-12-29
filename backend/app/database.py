@@ -111,6 +111,45 @@ def _ensure_user_profile_columns() -> None:
             conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}"))
 
 
+_APP_TABLES = (
+    "users",
+    "events",
+    "registrations",
+    "applications",
+    "audit_logs",
+    "notifications",
+)
+
+_FK_INDEXES = (
+    ("ix_users_advisor_id", "users", "advisor_id"),
+    ("ix_applications_event_id", "applications", "event_id"),
+)
+
+
+def _ensure_postgres_security_and_indexes() -> None:
+    """Enable RLS (no FORCE), revoke PostgREST roles, and ensure FK indexes on Postgres."""
+    if engine.dialect.name != "postgresql":
+        return
+
+    with engine.begin() as conn:
+        for table_name in _APP_TABLES:
+            conn.execute(text(f"ALTER TABLE {table_name} ENABLE ROW LEVEL SECURITY"))
+
+        role_rows = conn.execute(
+            text("SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")
+        ).fetchall()
+        exposed_roles = [row[0] for row in role_rows if row[0] in {"anon", "authenticated"}]
+        if exposed_roles:
+            tables_csv = ", ".join(_APP_TABLES)
+            roles_csv = ", ".join(exposed_roles)
+            conn.execute(text(f"REVOKE ALL ON TABLE {tables_csv} FROM {roles_csv}"))
+
+        for index_name, table_name, column_name in _FK_INDEXES:
+            conn.execute(
+                text(f"CREATE INDEX IF NOT EXISTS {index_name} ON {table_name} ({column_name})")
+            )
+
+
 def init_db() -> None:
     """Create database tables, apply additive column checks, and ensure uploads dir exists."""
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
@@ -119,3 +158,4 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     _ensure_user_profile_columns()
+    _ensure_postgres_security_and_indexes()

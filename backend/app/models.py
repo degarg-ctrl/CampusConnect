@@ -65,6 +65,7 @@ class User(Base):
         Integer,
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
+        index=True,
     )
     phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
     organization: Mapped[str | None] = mapped_column(String(140), nullable=True)
@@ -196,6 +197,7 @@ class Application(Base):
         Integer,
         ForeignKey("events.id", ondelete="SET NULL"),
         nullable=True,
+        index=True,
     )
     start_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     end_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)

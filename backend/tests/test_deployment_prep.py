@@ -88,3 +88,56 @@ def test_supabase_storage_rest_contract(monkeypatch):
     assert calls[1][1] == f"https://demo.supabase.co/storage/v1/object/authenticated/campusconnect-proofs/{fname}"
     assert calls[2][0] == "DELETE"
     assert calls[2][1] == f"https://demo.supabase.co/storage/v1/object/campusconnect-proofs/{fname}"
+
+
+def test_postgres_rls_and_fk_indexes_helper(monkeypatch):
+    import app.database as db_module
+    from app.models import Application, User
+
+    # SQLAlchemy metadata includes indexes for both previously unindexed FKs.
+    assert any(idx.name == "ix_users_advisor_id" for idx in User.__table__.indexes)
+    assert any(idx.name == "ix_applications_event_id" for idx in Application.__table__.indexes)
+
+    executed = []
+
+    class FakeResult:
+        def fetchall(self):
+            return [("anon",), ("authenticated",)]
+
+    class FakeConn:
+        def execute(self, stmt):
+            sql = str(stmt)
+            executed.append(sql)
+            if "FROM pg_roles" in sql:
+                return FakeResult()
+            return None
+
+    class FakeBeginCtx:
+        def __enter__(self):
+            return FakeConn()
+
+        def __exit__(self, *_args):
+            return False
+
+    class FakeEngine:
+        def __init__(self, dialect_name):
+            self.dialect = type("Dialect", (), {"name": dialect_name})()
+
+        def begin(self):
+            return FakeBeginCtx()
+
+    # No-op on SQLite.
+    monkeypatch.setattr(db_module, "engine", FakeEngine("sqlite"))
+    db_module._ensure_postgres_security_and_indexes()
+    assert executed == []
+
+    # Runs idempotent RLS (without FORCE), revokes PostgREST roles, and adds FK indexes on Postgres.
+    monkeypatch.setattr(db_module, "engine", FakeEngine("postgresql"))
+    db_module._ensure_postgres_security_and_indexes()
+
+    assert all("FORCE ROW LEVEL SECURITY" not in sql for sql in executed)
+    for table in ("users", "events", "registrations", "applications", "audit_logs", "notifications"):
+        assert f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY" in executed
+    assert any(sql.startswith("REVOKE ALL ON TABLE") and "anon, authenticated" in sql for sql in executed)
+    assert "CREATE INDEX IF NOT EXISTS ix_users_advisor_id ON users (advisor_id)" in executed
+    assert "CREATE INDEX IF NOT EXISTS ix_applications_event_id ON applications (event_id)" in executed
